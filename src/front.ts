@@ -1,5 +1,5 @@
 /** The front page: one night on the shore, from the 2:14 call to sunrise. */
-import { canvas, house, page, PHONE, POWERED_BY, prettyPhone } from './page.ts';
+import { canvas, house, liveLine, page, PHONE, POWERED_BY, prettyPhone } from './page.ts';
 
 /**
  * The example call. The houses and people are the made-up ones from data/rentals.example.json.
@@ -17,20 +17,20 @@ const CALL: { who: 'guest' | 'desk' | 'dana'; name: string; words: string; light
 const WAKE = ['Water that is still leaking', 'No heat in freezing weather', 'Locked out', 'Sewage backing up', 'No power anywhere in the house', 'A door that will not lock'];
 const WAIT = ['The Wi-Fi', 'Trash day', 'A slow drain', 'A broken dishwasher', 'A missing beach towel', 'Questions about checkout'];
 
-export function frontPage(phoneNumber: string, hasNotes: boolean): string {
+export function frontPage(phoneNumber: string, hasNotes: boolean, live: boolean): string {
   const callIt = phoneNumber ? `<a class="tap solid" href="tel:${phoneNumber}">${PHONE}Call ${prettyPhone(phoneNumber)}</a>` : '';
   const items = (list: string[], light: 0 | 1 | 2) => `<ul>${list.map((text) => `<li>${house(light)}${text}</li>`).join('')}</ul>`;
   return page(
     'Night Desk: the phone line that lets you sleep',
     `<header class="shore hero">${canvas(
-      { horizon: 0.49, moon: [0.74, 0.37], houses: [{ x: 0.15, state: 0 }, { x: 0.33, state: 0 }, { x: 0.5, state: 0 }, { x: 0.92, state: 0 }] },
+      { horizon: 0.49, moon: [0.74, 0.37], lantern: 0.61, houses: [{ x: 0.15, state: 0, rental: 0 }, { x: 0.33, state: 0, rental: 1 }, { x: 0.5, state: 0, rental: 2 }, { x: 0.92, state: 0, onCall: true }] },
       'hero-scene',
     )}
 <div class="bar"><span class="mark">Night Desk</span>${hasNotes ? '<a class="tap" href="/notes">Owner sign in</a>' : ''}</div>
 <h1>Go to sleep. <span>Night Desk has the phone.</span></h1>
-<div class="under"><ol class="call-lines" aria-label="An example call">${CALL.map(
+<div class="under"><div class="talk">${live ? liveLine('/live') : ''}<ol class="call-lines" aria-label="An example call">${CALL.map(
       (line) => `<li data-who="${line.who}"${line.lights ? ` data-lights="${line.lights}"` : ''}><b>${line.name}</b><p>${line.words}</p></li>`,
-    ).join('')}</ol>
+    ).join('')}</ol></div>
 <div class="foot"><p>An AI phone line for vacation rentals. It answers your guests after hours, helps them through the first step, and wakes you only when it can't wait.</p><div class="keys">${callIt}<button class="plain pause" aria-label="Pause the example call" hidden>Pause</button></div></div></div></header>
 <main><div class="sort"><section><h2>Worth waking you</h2><p>It phones the on-call person, says what's wrong in one sentence, and puts the guest through.</p>${items(WAKE, 2)}</section>
 <section><h2>Can wait until morning</h2><p>It helps if it can, then leaves you a note with the guest's number.</p>${items(WAIT, 1)}</section>

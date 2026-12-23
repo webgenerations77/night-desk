@@ -20,6 +20,8 @@ export type AgentOptions = {
   say: (text: string, last: boolean) => void;
   /** Ends the AI part of the call and phones the on-call person. */
   transfer: (to: Transfer) => void;
+  /** Something the live view shows: which rental this is, or that it can't wait. */
+  noticed?: (what: { rentalId?: string; urgent?: true }) => void;
 };
 
 const MAX_STEPS = 6;
@@ -131,6 +133,7 @@ export class Agent {
     // The 911 line goes out before anything waits on the AI.
     if (!this.warned911 && soundsDangerous(words)) {
       this.warned911 = true;
+      this.o.noticed?.({ urgent: true });
       this.o.say(CALL_911, false);
       this.asides.push(
         'The phone system just told the caller to get out, hang up and call 911 if anyone could be in danger. Do not repeat it word for word. Ask whether everyone is safe.',
@@ -256,16 +259,19 @@ export class Agent {
   private async runTool(id: string, name: string, input: unknown): Promise<ToolResult> {
     const ok = (content: string): ToolResult => ({ type: 'tool_result', tool_use_id: id, content });
     const bad = (content: string): ToolResult => ({ ...ok(content), is_error: true });
+    const about = (rentalId: string) => this.o.noticed?.({ rentalId });
     try {
       if (name === 'look_up_rental') {
         const args = LookUp.parse(input);
         const rental = this.o.rentals.find((r) => r.id === args.rental_id);
+        about(args.rental_id);
         return rental
           ? ok(JSON.stringify(factsFor(rental, args.guest_last_name)))
           : bad('No rental has that id. Ask the caller which rental they are in.');
       }
       if (name === 'save_note_for_morning') {
         const args = SaveNoteInput.parse(input);
+        about(args.rental_id);
         await this.o.saveNote({
           at: new Date().toISOString(),
           callSid: this.o.callSid,
@@ -279,6 +285,7 @@ export class Agent {
       }
       if (name === 'connect_on_call_person') {
         const args = Connect.parse(input);
+        about(args.rental_id);
         this.handOver({ rental: this.rentalName(args.rental_id), summary: args.summary });
         return ok('Connecting now.');
       }

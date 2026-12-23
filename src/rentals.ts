@@ -29,3 +29,9 @@ export function factsFor(rental: Rental, guestLastName?: string) {
       : { withheld: `${Object.keys(rental.forTheGuestOnly).join(', ')}: needs the last name on the booking` }),
   };
 }
+
+/** The rental a caller just named, if any. Only used to light the right window early; the AI decides for itself. */
+export function mentioned(rentals: Rental[], words: string): Rental | undefined {
+  const text = ` ${words.toLowerCase().replace(/[^a-z0-9]+/g, ' ')} `;
+  return rentals.find((r) => [r.name, ...r.alsoCalled].some((name) => text.includes(` ${name.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()} `)));
+}

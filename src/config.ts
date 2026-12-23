@@ -35,6 +35,8 @@ const Env = z.object({
   NOTES_FILE: z.string().default('data/notes.jsonl'),
   // Shown on the front page. Blank leaves it out.
   PHONE_NUMBER: z.string().regex(/^(\+[1-9]\d{7,14})?$/).default(''),
+  // Lets anyone on the front page see that a call is happening, but not where or what is said.
+  LIVE_FRONT_PAGE: z.enum(['yes', 'no', '']).default('no').transform((v) => v === 'yes'),
   // Blank means the notes page is off.
   NOTES_PASSWORD: z.string().refine((p) => p === '' || p.length >= 12, 'at least 12 characters').default(''),
   TIME_ZONE: z.string().refine(isTimeZone, 'not a time zone').default('America/New_York'),
@@ -50,6 +52,7 @@ export type Config = {
   model: string;
   onCall: Contact[];
   phoneNumber: string;
+  liveFrontPage: boolean;
   notesPassword: string;
   timeZone: string;
   maxCallsPerDay: number;
@@ -71,6 +74,7 @@ export function loadConfig(env: NodeJS.ProcessEnv) {
     model: e.CLAUDE_MODEL,
     onCall: e.ON_CALL,
     phoneNumber: e.PHONE_NUMBER,
+    liveFrontPage: e.LIVE_FRONT_PAGE,
     notesPassword: e.NOTES_PASSWORD,
     timeZone: e.TIME_ZONE,
     maxCallsPerDay: e.MAX_CALLS_PER_DAY,

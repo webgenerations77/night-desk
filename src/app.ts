@@ -8,9 +8,10 @@ import { Agent, type Transfer } from './agent.ts';
 import type { Config } from './config.ts';
 import { createDesk } from './desk.ts';
 import { frontPage } from './front.ts';
+import { createLive } from './live.ts';
 import type { Notes } from './notes.ts';
 import { sendAsset, show } from './page.ts';
-import type { Rental } from './rentals.ts';
+import { mentioned, type Rental } from './rentals.ts';
 
 const { VoiceResponse } = twilio.twiml;
 
@@ -29,6 +30,8 @@ const FromTwilio = z.discriminatedUnion('type', [
   }),
   z.object({ type: z.literal('prompt'), voicePrompt: z.string(), last: z.boolean().default(true) }),
   z.object({ type: z.literal('interrupt'), utteranceUntilInterrupt: z.string().default('') }),
+  // Sent because of events="speaker-events": agentSpeaking or clientSpeaking, "on" or "off".
+  z.object({ type: z.literal('info'), name: z.string(), value: z.unknown() }),
   z.object({ type: z.literal('error'), description: z.string().default('') }),
 ]);
 
@@ -64,10 +67,15 @@ async function readForm(req: IncomingMessage): Promise<Record<string, string>> {
 }
 
 export function createApp({ config, rentals, client, notes, now = Date.now }: AppOptions) {
-  const saveNote = notes.save;
+  const live = createLive(rentals.map((r) => r.name));
+  const saveNote: Notes['save'] = async (note) => {
+    await notes.save(note);
+    live.noteSaved();
+  };
   const desk = config.notesPassword
     ? createDesk({
         notes,
+        live,
         rentals: rentals.map((r) => r.name),
         password: config.notesPassword,
         publicUrl: config.publicUrl,
@@ -78,6 +86,10 @@ export function createApp({ config, rentals, client, notes, now = Date.now }: Ap
   const calls = new Map<string, Call>();
   const recentStarts: number[] = [];
   const maxMs = config.maxCallMinutes * 60_000;
+  const finish = (callSid: string) => {
+    calls.delete(callSid);
+    live.end(callSid);
+  };
 
   const signedByTwilio = (req: IncomingMessage, url: string, form: Record<string, string>) => {
     const signature = req.headers['x-twilio-signature'];
@@ -92,6 +104,7 @@ export function createApp({ config, rentals, client, notes, now = Date.now }: Ap
       url: `${config.publicUrl.replace(/^https/, 'wss')}/relay`,
       welcomeGreeting: greeting,
       interruptible: 'any',
+      events: 'speaker-events',
       hints: rentals.flatMap((r) => [r.name, ...r.alsoCalled]).join(','),
     });
     relay.parameter({ name: 'token', value: call.token });
@@ -102,10 +115,10 @@ export function createApp({ config, rentals, client, notes, now = Date.now }: Ap
     const callSid = form.CallSid ?? '';
     const cutoff = now() - 24 * 60 * 60_000;
     while (recentStarts[0] !== undefined && recentStarts[0] < cutoff) recentStarts.shift();
-    for (const [sid, call] of calls) if (now() - call.startedAt > maxMs + 60 * 60_000) calls.delete(sid);
+    for (const [sid, call] of calls) if (now() - call.startedAt > maxMs + 60 * 60_000) finish(sid);
 
-    const live = [...calls.values()].filter((c) => !c.accepted && now() - c.startedAt < maxMs + 5 * 60_000).length;
-    const busy = live >= config.maxCallsAtOnce || recentStarts.length >= config.maxCallsPerDay;
+    const inProgress = [...calls.values()].filter((c) => !c.accepted && now() - c.startedAt < maxMs + 5 * 60_000).length;
+    const busy = inProgress >= config.maxCallsAtOnce || recentStarts.length >= config.maxCallsPerDay;
     if (!callSid || busy) {
       const response = new VoiceResponse();
       response.say('Night Desk is busy right now. If anyone is in danger, hang up and call 911. Otherwise please try again in a few minutes.');
@@ -124,6 +137,7 @@ export function createApp({ config, rentals, client, notes, now = Date.now }: Ap
       accepted: false,
     };
     calls.set(callSid, call);
+    live.start(callSid);
     return talkToAgent(call, GREETING);
   }
 
@@ -131,6 +145,7 @@ export function createApp({ config, rentals, client, notes, now = Date.now }: Ap
   function phoneOnCall(callSid: string, call: Call, firstTry: boolean) {
     const response = new VoiceResponse();
     if (config.onCall.length === 0) {
+      live.update(callSid, { stage: 'demo', speaking: null });
       response.say("I'm connecting you with the on-call person now.");
       response.pause({ length: 1 });
       response.say(
@@ -141,6 +156,7 @@ export function createApp({ config, rentals, client, notes, now = Date.now }: Ap
     }
     const contact = config.onCall[call.contact];
     if (!contact) return null;
+    live.update(callSid, { stage: 'phoning', speaking: null, contact: contact.name });
     response.say(
       firstTry ? `I'm calling ${contact.name} for you now. Please stay on the line.` : `No answer yet. I'm trying ${contact.name}. Please stay on the line.`,
     );
@@ -170,8 +186,8 @@ export function createApp({ config, rentals, client, notes, now = Date.now }: Ap
   /** The guest is gone. If they were waiting for a person, the owner still hears about it. */
   async function guestHungUp(callSid: string) {
     const call = calls.get(callSid);
+    finish(callSid);
     if (!call) return;
-    calls.delete(callSid);
     call.agent?.hangUp();
     if (call.transfer && !call.accepted) await saveEmergency(callSid, call);
   }
@@ -199,13 +215,18 @@ export function createApp({ config, rentals, client, notes, now = Date.now }: Ap
         call.transfer = { rental: 'unknown rental', summary: 'The line to the AI dropped, so the guest is being put straight through.' };
       }
       if (!call.transfer) {
-        calls.delete(callSid);
+        finish(callSid);
         response.hangup();
         return response;
       }
       call.contact = 0;
       call.accepted = false;
-      if (config.onCall.length === 0) calls.delete(callSid);
+      live.update(callSid, { urgent: true });
+      if (config.onCall.length === 0) {
+        calls.delete(callSid);
+        // The recorded stand-in talks for about this long, in case Twilio never says the call is over.
+        setTimeout(() => live.end(callSid), 45_000).unref();
+      }
       return phoneOnCall(callSid, call, true) ?? response;
     }
 
@@ -230,6 +251,7 @@ export function createApp({ config, rentals, client, notes, now = Date.now }: Ap
       const response = new VoiceResponse();
       if (call && form.Digits === '1') {
         call.accepted = true;
+        live.update(guestCallSid, { stage: 'picked-up' });
         response.say('Connecting you.');
       } else {
         response.hangup();
@@ -241,7 +263,7 @@ export function createApp({ config, rentals, client, notes, now = Date.now }: Ap
       const call = calls.get(callSid);
       const response = new VoiceResponse();
       if (!call || call.accepted) {
-        calls.delete(callSid);
+        finish(callSid);
         response.hangup();
         return response;
       }
@@ -251,6 +273,7 @@ export function createApp({ config, rentals, client, notes, now = Date.now }: Ap
       const saved = await saveEmergency(callSid, call);
       const words = saved ? NOBODY_ANSWERED : NOBODY_ANSWERED.replace("I've saved this as an emergency with your number. ", '');
       call.transfer = null;
+      live.update(callSid, { stage: 'talking', contact: null });
       call.agent?.cameBack(words);
       return talkToAgent(call, words);
     }
@@ -268,7 +291,11 @@ export function createApp({ config, rentals, client, notes, now = Date.now }: Ap
       }
       if (req.method === 'GET' && sendAsset(res, path)) return;
       if (req.method === 'GET' && path === '/') {
-        show(res, 200, frontPage(config.phoneNumber, Boolean(desk)));
+        show(res, 200, frontPage(config.phoneNumber, Boolean(desk), config.liveFrontPage));
+        return;
+      }
+      if (req.method === 'GET' && path === '/live' && config.liveFrontPage) {
+        live.watch(res, 'public');
         return;
       }
       if (desk && (await desk(req, res, path, () => readForm(req)))) return;
@@ -308,6 +335,7 @@ export function createApp({ config, rentals, client, notes, now = Date.now }: Ap
   function converse(ws: WebSocket) {
     let call: Call | null = null;
     let callSid = '';
+    const speaking = new Set<'guest' | 'desk'>();
     const send = (message: object) => {
       if (ws.readyState === ws.OPEN) ws.send(JSON.stringify(message));
     };
@@ -353,8 +381,13 @@ export function createApp({ config, rentals, client, notes, now = Date.now }: Ap
           callSid,
           callerPhone: call.callerPhone,
           say: (token, last) => current.socket?.readyState === 1 && current.socket.send(JSON.stringify({ type: 'text', token, last })),
+          noticed: ({ rentalId, urgent }) => {
+            const index = rentals.findIndex((r) => r.id === rentalId);
+            live.update(callSid, { ...(index >= 0 ? { rental: index } : {}), ...(urgent ? { urgent } : {}) });
+          },
           transfer: (to) => {
             current.transfer = to;
+            live.update(callSid, { urgent: true });
             // Twilio closes the socket itself after this; closing it here can lose the handoff.
             current.socket?.send(JSON.stringify({ type: 'end', handoffData: JSON.stringify({ reason: 'on-call' }) }));
           },
@@ -362,6 +395,18 @@ export function createApp({ config, rentals, client, notes, now = Date.now }: Ap
         return;
       }
       if (!call?.agent) return;
+      if (message.type === 'info') {
+        const who = message.name === 'agentSpeaking' ? 'desk' : message.name === 'clientSpeaking' ? 'guest' : null;
+        if (who && message.value === 'on') speaking.add(who);
+        else if (who) speaking.delete(who);
+        // A guest talking over the AI is the one to show.
+        live.update(callSid, { speaking: speaking.has('guest') ? 'guest' : speaking.has('desk') ? 'desk' : null });
+        return;
+      }
+      if (message.type === 'prompt' && live.rentalOf(callSid) === null) {
+        const named = mentioned(rentals, message.voicePrompt);
+        if (named) live.update(callSid, { rental: rentals.indexOf(named) });
+      }
       if (message.type === 'prompt' && message.last && message.voicePrompt.trim()) void call.agent.hear(message.voicePrompt.trim());
       if (message.type === 'interrupt') call.agent.interrupted(message.utteranceUntilInterrupt);
       if (message.type === 'error') console.error('Twilio reported a problem:', message.description);
@@ -371,6 +416,7 @@ export function createApp({ config, rentals, client, notes, now = Date.now }: Ap
       clearTimeout(timer);
       if (call && call.socket === ws) {
         call.socket = null;
+        live.update(callSid, { speaking: null });
         if (!call.transfer) call.agent?.hangUp();
       }
     });

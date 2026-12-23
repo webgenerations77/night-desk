@@ -51,6 +51,17 @@ svg{flex:none}
 .call-lines [data-who=dana] b{color:var(--lamp)}
 .call-lines [data-who=desk],.call-lines [data-who=dana]{justify-self:end}
 .call-lines li{width:min(88%,31rem)}
+.talk{display:grid}
+.talk>*{grid-area:1/1}
+.live b{display:block;font-weight:600;color:var(--mist)}
+.live [data-who=guest]{color:var(--lamp)}
+.live [data-who=urgent]{color:var(--flare)}
+.live [data-who=desk]{color:var(--moon)}
+.hero .live{align-self:end;max-width:40rem}
+.hero .live p{font-size:clamp(1.375rem,2.4vw,2.125rem);line-height:1.28;text-wrap:balance}
+.on-air .call-lines{visibility:hidden}
+.static.on-air .call-lines{display:none}
+.on-air .pause{visibility:hidden}
 .call-lines li{grid-area:1/1;align-self:end;opacity:0;transition:opacity .35s}
 .call-lines li.now{opacity:1}
 .call-lines.playing span{opacity:0;transition:opacity .3s}
@@ -85,6 +96,9 @@ svg{flex:none}
 .who span{white-space:nowrap}
 .desk main{padding:0 var(--side)}
 .desk main>h1{margin-top:-1.5rem;position:relative;font-size:clamp(1.625rem,8.3vw,3.5rem);line-height:1;font-weight:850;letter-spacing:-.035em;font-stretch:125%}
+.desk .live{position:relative;margin:-1.25rem 0 3.75rem;padding:1rem 1.125rem;background:var(--shore);border-radius:4px}
+.desk .live p{font:700 1.1875rem/1.25 Anybody,Atkinson,sans-serif;font-stretch:112%;text-wrap:pretty}
+.desk .live p+p{margin-top:.5rem}
 .desk h1+p{margin-top:.875rem;color:var(--mist)}
 .desk section{margin-top:2.75rem}
 .desk h2{font-size:1.1875rem;line-height:1.2;font-weight:700;font-stretch:120%}

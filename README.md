@@ -20,6 +20,8 @@ If the AI fails during a call, the guest is put straight through to the on-call 
 
 The front page (`/`) plays an example call over a shore at night. It is drawn live in the browser: a lit window is someone who needs something, and each voice moves the light on the water. Set `PHONE_NUMBER` to show the number to call. The houses, people and words in the example are made up.
 
+While a real call is going on, the shore follows it. A lantern appears when somebody calls, moves into their rental's window once they say which one it is, turns red if it can't wait, and the house across the water lights up when the on-call person picks up. The light on the water moves while each side talks. The owner's notes page always does this and names the rental. The front page does it only with `LIVE_FRONT_PAGE=yes`, and then shows no names, numbers or words. Nothing said on a call is ever sent to either page.
+
 For the owner's notes, set `NOTES_PASSWORD` and open `https://YOUR-ADDRESS/notes` on your phone. Emergencies nobody answered come first, then what can wait. Tap to call the guest back, or mark a note done. The houses at the top are your rentals; a red window is an emergency nobody answered.
 
 ## Safety choices

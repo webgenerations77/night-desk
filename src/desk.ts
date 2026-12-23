@@ -1,8 +1,9 @@
 /** The owner's notes page: read what came in overnight, call the guest back, mark it done. */
 import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
+import type { Live } from './live.ts';
 import type { Note, Notes } from './notes.ts';
-import { canvas, escapeHtml, house, page, PHONE, POWERED_BY, prettyPhone, show, type Scene } from './page.ts';
+import { canvas, escapeHtml, house, liveLine, page, PHONE, POWERED_BY, prettyPhone, show, type Scene } from './page.ts';
 
 const COOKIE = '__Host-night-desk';
 const SIGNED_IN_MS = 30 * 24 * 60 * 60_000;
@@ -46,21 +47,27 @@ function shore(rentals: string[], open: Note[]): Scene {
   const unplaced = open.some((n) => !rentals.includes(n.rental)) ? ['unknown rental'] : [];
   const shown = [...rentals]
     .sort((a, b) => waiting(b).length - waiting(a).length)
-    .slice(0, 6)
+    .slice(0, 5)
     .sort((a, b) => rentals.indexOf(a) - rentals.indexOf(b));
   const names = [...shown, ...unplaced];
   return {
     horizon: 0.62,
-    moon: [0.84, 0.28],
-    houses: names.map((name, i) => {
+    moon: [0.82, 0.28],
+    lantern: 0.71,
+    houses: names.map<Scene['houses'][number]>((name, i) => {
       const notes = name === 'unknown rental' ? open.filter((n) => !rentals.includes(n.rental)) : waiting(name);
       const emergency = notes.some((n) => n.urgency === 'emergency');
-      return { x: 0.13 + (i * 0.58) / Math.max(1, names.length - 1), state: emergency ? 2 : notes.length ? 1 : 0, level: emergency ? 0.55 : 0.12 };
-    }),
+      return {
+        x: 0.1 + (i * 0.52) / Math.max(1, names.length - 1),
+        state: emergency ? 2 : notes.length ? 1 : 0,
+        level: emergency ? 0.55 : 0.12,
+        rental: rentals.indexOf(name),
+      };
+    }).concat({ x: 0.94, state: 0, onCall: true }),
   };
 }
 
-export function notesPage(notes: Note[], rentals: string[], now: number, timeZone: string) {
+export function notesPage(notes: Note[], rentals: string[], now: number, timeZone: string, saved = 0) {
   const open = notes.filter((n) => !n.doneAt);
   const done = notes.filter((n) => n.doneAt).slice(0, 50);
 
@@ -83,7 +90,7 @@ export function notesPage(notes: Note[], rentals: string[], now: number, timeZon
   return page(
     `${title} | Night Desk`,
     `<div class="shore band">${canvas(shore(rentals, open))}<div class="bar"><a class="mark tap" href="/">Night Desk</a></div></div><div class="desk">
-<main><h1>${title}</h1>${open.length ? '' : '<p>When a guest calls after hours, their note shows up here and their window lights up.</p>'}
+<main>${liveLine('/notes/live', saved)}<h1>${title}</h1>${open.length ? '' : '<p>When a guest calls after hours, their note shows up here and their window lights up.</p>'}
 ${emergencies.length ? `<section class="alarm"><h2>Emergencies nobody answered</h2><ul class="notes">${emergencies.map(row).join('')}</ul></section>` : ''}
 ${morning.length ? `<section><h2>Can wait until morning</h2><ul class="notes">${morning.map(row).join('')}</ul></section>` : ''}
 ${done.length ? `<details><summary>Done (${done.length})${DOWN}</summary><ul class="notes">${done.map(row).join('')}</ul></details>` : ''}</main>${footer(true)}</div>`,
@@ -99,10 +106,10 @@ const signInPage = (rentals: string[], problem = '') =>
 ${problem ? `<p class="wrong" id="w" role="alert">${problem}</p>` : ''}<button class="solid">Sign in</button></form></main>${footer(false)}</div>`,
   );
 
-export type DeskOptions = { notes: Notes; rentals: string[]; password: string; publicUrl: string; timeZone: string; now: () => number };
+export type DeskOptions = { notes: Notes; live: Live; rentals: string[]; password: string; publicUrl: string; timeZone: string; now: () => number };
 
 /** Answers the owner's pages. Returns false when the request is not one of them. */
-export function createDesk({ notes, rentals, password, publicUrl, timeZone, now }: DeskOptions) {
+export function createDesk({ notes, live, rentals, password, publicUrl, timeZone, now }: DeskOptions) {
   const origin = new URL(publicUrl).origin;
   // A new password signs everyone out.
   const sign = (expires: string) => createHmac('sha256', password).update(`night-desk:${expires}`).digest('base64url');
@@ -130,8 +137,15 @@ export function createDesk({ notes, rentals, password, publicUrl, timeZone, now 
     if (path !== '/notes' && !path.startsWith('/notes/')) return false;
 
     if (req.method === 'GET' && path === '/notes') {
-      if (signedIn(req)) show(res, 200, notesPage(await notes.list(), rentals, now(), timeZone));
+      // Counted before the notes are read, so one saved in between still causes a reload.
+      const saved = live.saved();
+      if (signedIn(req)) show(res, 200, notesPage(await notes.list(), rentals, now(), timeZone, saved));
       else show(res, 200, signInPage(rentals));
+      return true;
+    }
+    if (req.method === 'GET' && path === '/notes/live') {
+      if (signedIn(req)) live.watch(res, 'owner');
+      else res.writeHead(401).end();
       return true;
     }
     // Only this site's own forms may change anything.

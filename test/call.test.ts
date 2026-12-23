@@ -92,6 +92,7 @@ async function setUp(replies: Reply[], changes: Partial<Config> = {}) {
       model: 'test-model',
       onCall: [{ name: 'Dana', phone: '+15555550100' }],
       phoneNumber: '',
+      liveFrontPage: false,
       notesPassword: '',
       timeZone: 'America/New_York',
       maxCallsPerDay: 100,
@@ -140,7 +141,29 @@ async function setUp(replies: Reply[], changes: Partial<Config> = {}) {
       },
     };
   };
-  return { asked, notes, post, connect, app };
+  /** Everything an open page is told, as it would read it. */
+  const watch = async (path = '/live') => {
+    const stop = new AbortController();
+    cleanups.push(() => stop.abort());
+    const res = await fetch(`http://127.0.0.1:${port}${path}`, { signal: stop.signal });
+    let raw = '';
+    void (async () => {
+      for await (const chunk of res.body!) raw += Buffer.from(chunk).toString();
+    })().catch(() => {});
+    const seen = () => [...raw.matchAll(/^data: (.*)$/gm)].map((m) => JSON.parse(m[1]!) as { calls: { rental: number | null; stage: string; speaking: string | null; urgent: boolean; text: string }[] });
+    return {
+      status: res.status,
+      raw: () => raw,
+      until: async (done: (calls: ReturnType<typeof seen>[number]['calls']) => boolean) => {
+        const deadline = Date.now() + 5_000;
+        while (!seen().length || !done(seen().at(-1)!.calls)) {
+          if (Date.now() > deadline) throw new Error(`gave up waiting; page was told ${raw}`);
+          await new Promise((r) => setTimeout(r, 5));
+        }
+      },
+    };
+  };
+  return { asked, notes, post, connect, app, watch };
 }
 
 test('a leak: helps with the shutoff, wakes Dana, and connects her when she presses 1', async () => {
@@ -290,4 +313,63 @@ test('strangers are turned away: bad signatures, wrong call tokens, too many cal
   const call = await t.connect(xml, { token: 'wrong' });
   await once(call.ws, 'close');
   assert.match((await t.post('/voice', { CallSid: 'CA9' })).xml, /busy right now/);
+});
+
+test('the front page follows a real call, without any words, names or numbers', async () => {
+  const t = await setUp(
+    [
+      { text: 'Can you turn the lever?' },
+      { tool: { name: 'connect_on_call_person', input: { rental_id: 'sandpiper', summary: 'Water through the ceiling.' } } },
+    ],
+    { liveFrontPage: true },
+  );
+  const page = await t.watch();
+  await page.until((calls) => calls.length === 0);
+  const { xml } = await t.post('/voice');
+  assert.match(xml, /events="speaker-events"/);
+  await page.until(([c]) => c?.rental === null && c.stage === 'talking');
+
+  const call = await t.connect(xml);
+  call.send({ type: 'info', name: 'agentSpeaking', value: 'on' });
+  await page.until(([c]) => c?.speaking === 'desk');
+  call.send({ type: 'info', name: 'clientSpeaking', value: 'on' });
+  await page.until(([c]) => c?.speaking === 'guest');
+  call.send({ type: 'info', name: 'agentSpeaking', value: 'off' });
+  call.send({ type: 'info', name: 'clientSpeaking', value: 'off' });
+  await page.until(([c]) => c?.speaking === null);
+
+  call.hear('We are at the Sandpiper, my name is Rivera, water is everywhere');
+  await page.until(([c]) => c?.rental === 0 && !c.urgent);
+  await call.until(() => call.got.some((m) => m.last));
+  call.hear('I cannot find it');
+  await call.until(() => call.got.some((m) => m.type === 'end'));
+  await t.post('/after-agent', { SessionStatus: 'ended' });
+  await page.until(([c]) => c?.stage === 'phoning' && c.urgent);
+  await t.post('/on-call-pressed?call=CA1', { CallSid: 'CA2', Digits: '1' });
+  await page.until(([c]) => c?.stage === 'picked-up');
+  await t.post('/after-dial', { DialCallStatus: 'completed' });
+  await page.until((calls) => calls.length === 0);
+  assert.doesNotMatch(page.raw(), /Sandpiper|Dana|Rivera|555|CA1|lever|water|saved/i);
+});
+
+test('a call that ends early, or in demo mode, stops showing', async () => {
+  const t = await setUp([{ tool: { name: 'connect_on_call_person', input: { rental_id: 'sandpiper', summary: 'No heat.' } } }], { liveFrontPage: true, onCall: [] });
+  const page = await t.watch();
+  await t.post('/voice', { CallSid: 'CA7' });
+  await page.until((calls) => calls.length === 1);
+  await t.post('/call-status', { CallSid: 'CA7', CallStatus: 'completed' });
+  await page.until((calls) => calls.length === 0);
+
+  const call = await t.connect((await t.post('/voice')).xml);
+  call.hear('No heat');
+  await call.until(() => call.got.some((m) => m.type === 'end'));
+  await t.post('/after-agent', { SessionStatus: 'ended' });
+  await page.until(([c]) => c?.stage === 'demo');
+  await t.post('/call-status', { CallStatus: 'completed' });
+  await page.until((calls) => calls.length === 0);
+});
+
+test('live calls stay off the front page unless switched on', async () => {
+  const t = await setUp([]);
+  assert.equal((await t.watch()).status, 404);
 });

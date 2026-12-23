@@ -37,8 +37,13 @@ export type Scene = {
   moonLevel?: number;
   /** 0 is night, 1 is sunrise. */
   dawn?: number;
-  /** state: 0 dark, 1 lamp, 2 emergency. level: how far the light reaches across the water. */
-  houses: { x: number; state: 0 | 1 | 2; level?: number }[];
+  /** Where a caller's light waits until they say which rental they are in. */
+  lantern?: number;
+  /**
+   * state: 0 dark, 1 lamp, 2 emergency. level: how far the light reaches across the water.
+   * rental: its place in the rentals list, so a live call lights the right window. onCall: where the on-call person sleeps.
+   */
+  houses: { x: number; state: 0 | 1 | 2; level?: number; rental?: number; onCall?: true }[];
 };
 export const canvas = (scene: Scene, className = '') =>
   `<canvas aria-hidden="true"${className ? ` class="${className}"` : ''} data-scene="${escapeHtml(JSON.stringify(scene))}"></canvas>`;
@@ -51,6 +56,10 @@ export const PHONE =
   '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h3l2 5-2.500 1.800a12 12 0 0 0 5.700 5.700L16 13l5 2v3a3 3 0 0 1-3 3A15 15 0 0 1 3 6a3 3 0 0 1 3-3z"/></svg>';
 
 export const POWERED_BY = '<p><img src="/sc-logo.png" alt="" width="20" height="20">Powered by Spinach Creations</p>';
+
+/** Fills in while somebody is on the phone. */
+export const liveLine = (address: string, saved?: number) =>
+  `<div class="live" data-live="${address}"${saved === undefined ? '' : ` data-saved="${saved}"`} hidden><b aria-hidden="true"></b><div role="status"></div></div>`;
 
 export const page = (title: string, body: string, head = '<meta name="robots" content="noindex">') => `<!doctype html>
 <html lang="en"><head><meta charset="utf-8">
@@ -67,7 +76,7 @@ export const show = (res: ServerResponse, status: number, html: string) =>
       'content-type': 'text/html; charset=utf-8',
       'cache-control': 'no-store',
       'content-security-policy':
-        "default-src 'none'; style-src 'self'; script-src 'self'; font-src 'self'; img-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
+        "default-src 'none'; style-src 'self'; script-src 'self'; font-src 'self'; img-src 'self'; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
       'referrer-policy': 'same-origin',
       'x-content-type-options': 'nosniff',
     })

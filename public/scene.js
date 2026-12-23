@@ -4,14 +4,15 @@
  */
 const FRAGMENT = `
 precision highp float;
-uniform vec2 R; uniform float T, K, S, D, Z, ML; uniform vec3 M; uniform vec4 H[8];
+uniform vec2 R; uniform float T, K, S, D, Z, ML; uniform vec3 M; uniform vec4 H[9];
 const vec3 BG = vec3(.024,.043,.055);
 float h1(float n){ return fract(sin(n*127.1)*43758.5453); }
 float h2(vec2 p){ return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453); }
 float noise(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.-2.*f);
   return mix(mix(h2(i),h2(i+vec2(1,0)),f.x),mix(h2(i+vec2(0,1)),h2(i+vec2(1,1)),f.x),f.y); }
 float box(vec2 p, vec2 b){ vec2 q=abs(p)-b; return length(max(q,0.))+min(max(q.x,q.y),0.); }
-vec3 lamp(float s){ return mix(vec3(1.,.77,.40), vec3(1.,.27,.13), step(1.5,s)); }
+// A state of 10 or more is a lantern with no house around it.
+vec3 lamp(float s){ s=mod(s,10.); return mix(vec3(1.,.77,.40), vec3(1.,.27,.13), step(1.5,s)); }
 
 vec3 sky(float up){ // 0 at the horizon, 1 at the top
   vec3 night=mix(vec3(.052,.118,.135), BG, pow(clamp(up,0.,1.),.55));
@@ -65,6 +66,10 @@ void main(){
     float dark=1.; vec3 glow=vec3(0.);
     for(int i=0;i<8;i++){
       vec4 h=H[i]; if(h.x<-900.) continue;
+      if(h.y>9.){ vec2 a=vec2(p.x-h.x, up-S*.30)/S;
+        glow+=lamp(h.y)*h.z*exp(-length(a)*3.2)*(.22+.30*h.w);
+        c=mix(c, lamp(h.y)*1.1+.08, smoothstep(.75/S,-.75/S,box(a,vec2(.035,.055))-.03)*h.z);
+        continue; }
       float sd=h1(float(i)+2.), s=S*(.86+.34*sd), w=.52+.20*h1(float(i)+9.);
       vec2 a=vec2(p.x-h.x, up-S*.05)/s;
       glow+=lamp(h.y)*h.z*exp(-length((a-vec2(0.,.68))*vec2(.8,1.))*2.6)*(.16+.22*h.w);
@@ -110,6 +115,8 @@ void main(){
 
 const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const scenes = [];
+/** Not a recording of anyone: just light that moves while somebody talks. */
+const voiceAt = (t) => 0.35 + 0.65 * Math.abs(Math.sin(t * 6.1) * Math.sin(t * 2.3 + 1));
 let paused = false;
 /** Drops on a phone that can't keep up, so the water stays smooth. */
 let quality = 1;
@@ -140,11 +147,16 @@ function build(canvas) {
   const at = Object.fromEntries(['R', 'T', 'K', 'S', 'D', 'Z', 'ML', 'M', 'H'].map((n) => [n, gl.getUniformLocation(program, n)]));
 
   const set = JSON.parse(canvas.dataset.scene);
+  const light = (h) => {
+    const rest = { state: h.state || 1, on: h.state ? 1 : 0, target: h.level ?? 0 };
+    return { ...h, ...rest, rest, glow: rest.on, level: 0 };
+  };
   const scene = {
     canvas,
     seen: true,
     moon: { level: 0, target: set.moonLevel ?? 0 },
-    houses: set.houses.slice(0, 8).map((h) => ({ x: h.x, state: h.state || 1, on: h.state ? 1 : 0, glow: h.state ? 1 : 0, level: 0, target: h.level ?? 0 })),
+    houses: set.houses.slice(0, 8).map(light),
+    lantern: { ...light({ x: set.lantern ?? -1, state: 0 }), state: 11 },
     draw(t, ease) {
       const w = canvas.clientWidth;
       const h = canvas.clientHeight;
@@ -159,8 +171,8 @@ function build(canvas) {
       const size = Math.min(w * 0.105, h * 0.1, 84);
       const toward = (now, goal, speed) => now + (goal - now) * Math.min(1, ease * speed);
       scene.moon.level = toward(scene.moon.level, scene.moon.target, 9);
-      const lights = new Float32Array(32).fill(-1000);
-      scene.houses.forEach((house, i) => {
+      const lights = new Float32Array(36).fill(-1000);
+      [...scene.houses, scene.lantern].forEach((house, i) => {
         house.glow = toward(house.glow, house.on, 5);
         house.level = toward(house.level, house.target, 9);
         lights.set([house.x * w, house.state, house.glow, house.level], i * 4);
@@ -192,6 +204,7 @@ function player(list, scene) {
   list.classList.add('playing');
   const RATE = 3.1;
   const REST = 1.5;
+  const onCall = scene.houses.find((h) => h.onCall);
   let line = -1;
   let clock = 0;
 
@@ -208,17 +221,64 @@ function player(list, scene) {
     }
   };
   start(0);
-  return (dt) => {
+  const step = (dt) => {
     clock += dt;
     const { spans, who } = lines[line];
     const said = Math.floor(clock * RATE);
     spans.forEach((s, i) => s.classList.toggle('said', i <= said));
     const talking = said < spans.length;
-    const voice = talking ? 0.35 + 0.65 * Math.abs(Math.sin(clock * 6.1) * Math.sin(clock * 2.3 + 1)) : 0;
+    const voice = talking ? voiceAt(clock) : 0;
     scene.moon.target = who === 'desk' ? voice : 0;
     scene.houses[0].target = who === 'guest' ? voice : 0;
-    scene.houses.at(-1).target = who === 'dana' ? voice : 0;
+    onCall.target = who === 'dana' ? voice : 0;
     if (!talking && clock * RATE > spans.length + REST * RATE + (line === lines.length - 1 ? 8 : 0)) start((line + 1) % lines.length);
+  };
+  return { step, restart: () => start(0) };
+}
+
+/** Real calls. The server says who is on the phone; this lights their window for as long as they are. */
+function follow(box, scene, changed) {
+  const [label, status] = box.children;
+  const now = { calls: [], voices: [], moon: false };
+
+  const show = ({ calls, saved }, lost = false) => {
+    const ended = now.calls.length > 0 && calls.length === 0;
+    const words = calls.map((c) => c.text);
+    if (ended) words.push(lost ? 'Lost touch with the call. Reconnecting.' : 'That call just ended.');
+    if (words.join() !== now.calls.map((c) => c.text).join()) {
+      status.replaceChildren(...words.map((text) => Object.assign(document.createElement('p'), { textContent: text })));
+    }
+    const loud = calls.find((c) => c.speaking);
+    label.textContent = loud ? (loud.speaking === 'desk' ? 'Night Desk is talking' : 'The guest is talking') : calls.length ? 'Live now' : '\u00a0';
+    label.dataset.who = loud ? (loud.speaking === 'guest' && loud.urgent ? 'urgent' : loud.speaking) : '';
+    now.calls = calls;
+    if (scene) {
+      scene.houses.forEach((h) => Object.assign(h, h.rest));
+      Object.assign(scene.lantern, { on: 0, target: 0 });
+      now.voices = [];
+      for (const call of calls) {
+        const house = scene.houses.find((h) => call.rental !== null && h.rental === call.rental) ?? scene.lantern;
+        Object.assign(house, { state: (house === scene.lantern ? 10 : 0) + (call.urgent && call.stage !== 'picked-up' ? 2 : 1), on: 1, target: 0 });
+        if (call.speaking === 'guest') now.voices.push(house);
+        const awake = scene.houses.find((h) => h.onCall);
+        if (awake && (call.stage === 'picked-up' || call.stage === 'demo')) Object.assign(awake, { state: 1, on: 1, target: 0.2 });
+      }
+      now.moon = calls.some((c) => c.speaking === 'desk');
+      scene.moon.target = 0;
+    }
+    if (calls.length) changed(true);
+    else if (ended) changed(false);
+    // A finished call may have left a note.
+    if (calls.length === 0 && saved !== undefined && String(saved) !== box.dataset.saved) location.reload();
+  };
+  const source = new EventSource(box.dataset.live);
+  source.onmessage = (event) => show(JSON.parse(event.data));
+  // The phone was asleep or the server restarted. The call may still be going, so don't say it ended.
+  source.onerror = () => now.calls.length && show({ calls: [] }, true);
+  return (t) => {
+    if (!scene || !now.calls.length) return;
+    scene.moon.target = now.moon ? voiceAt(t) : 0;
+    for (const house of now.voices) house.target = voiceAt(t);
   };
 }
 
@@ -228,12 +288,34 @@ for (const canvas of document.querySelectorAll('canvas[data-scene]')) {
 }
 const list = document.querySelector('.call-lines');
 const hero = scenes.find((s) => s.canvas.classList.contains('hero-scene'));
-const step = !still && list && hero ? player(list, hero) : null;
+const example = !still && list && hero ? player(list, hero) : null;
 // Without the moving scene, the whole example call is simply written out.
-if (list && !step) list.closest('.hero').classList.add('static');
+if (list && !example) list.closest('.hero').classList.add('static');
+
+/** True while a real call has the page, and for a moment after it ends. */
+let onAir = false;
+let letGo;
+const box = document.querySelector('[data-live]');
+const drawStill = () => scenes.forEach((s) => s.draw(12, 1));
+const live =
+  box &&
+  follow(box, scenes[0], (calling) => {
+    clearTimeout(letGo);
+    onAir = true;
+    box.hidden = false;
+    list?.closest('.hero').classList.add('on-air');
+    if (still) requestAnimationFrame(drawStill);
+    if (calling) return;
+    letGo = setTimeout(() => {
+      onAir = false;
+      box.hidden = true;
+      list?.closest('.hero').classList.remove('on-air');
+      example?.restart();
+    }, 6000);
+  });
 
 if (still) {
-  const draw = () => scenes.forEach((s) => s.draw(12, 1));
+  const draw = drawStill;
   draw();
   addEventListener('resize', draw);
 } else if (scenes.length) {
@@ -255,8 +337,9 @@ if (still) {
     const dt = Math.min(0.1, (now - last) / 1000);
     last = now;
     if (!paused) t += dt;
-    if (step && !paused && hero.seen) step(dt);
-    for (const s of scenes) if (s.seen) s.draw(t, paused ? 0 : dt);
+    if (onAir) live(paused ? 0 : t);
+    else if (example && !paused && hero.seen) example.step(dt);
+    for (const s of scenes) if (s.seen) s.draw(t, dt);
   };
   requestAnimationFrame(frame);
 

@@ -38,7 +38,7 @@ async function setUp(notesPassword = PASSWORD, phoneNumber = '') {
   let clock = NOW;
   const { server } = createApp({
     config: {
-      publicUrl: PUBLIC, twilioAuthToken: 'x', model: 'x', onCall: [], phoneNumber, notesPassword, timeZone: 'America/New_York',
+      publicUrl: PUBLIC, twilioAuthToken: 'x', model: 'x', onCall: [], phoneNumber, liveFrontPage: false, notesPassword, timeZone: 'America/New_York',
       maxCallsPerDay: 1, maxCallsAtOnce: 1, maxCallMinutes: 1,
     },
     rentals: loadRentals('data/rentals.example.json'),
@@ -52,13 +52,18 @@ async function setUp(notesPassword = PASSWORD, phoneNumber = '') {
   const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   let cookie = '';
   const get = async (path = '/notes') => (await fetch(base + path, { headers: { cookie }, redirect: 'manual' })).text();
+  const status = async (path: string) => {
+    const res = await fetch(base + path, { headers: { cookie } });
+    await res.body?.cancel();
+    return res.status;
+  };
   const post = async (path: string, form: Record<string, string>, origin = PUBLIC) => {
     const res = await fetch(base + path, { method: 'POST', headers: { cookie, origin }, body: new URLSearchParams(form), redirect: 'manual' });
     const set = res.headers.get('set-cookie');
     if (set) cookie = set.split(';')[0] ?? '';
     return { status: res.status, set, html: await res.text() };
   };
-  return { notes, file, get, post, signIn: () => post('/notes/sign-in', { password: PASSWORD }), wait: (ms: number) => (clock += ms) };
+  return { notes, file, get, status, post, signIn: () => post('/notes/sign-in', { password: PASSWORD }), wait: (ms: number) => (clock += ms) };
 }
 
 test('without the password nobody sees a note or changes one', async () => {
@@ -154,7 +159,14 @@ test('a lit window means an open note at that rental', async () => {
   await t.signIn();
   const scene = /data-scene="([^"]+)"/.exec(await t.get())?.[1]?.replaceAll('&#34;', '"') ?? '';
   const states = (JSON.parse(scene) as { houses: { state: number }[] }).houses.map((h) => h.state);
-  assert.deepEqual(states, [2, 0, 0, 1]);
+  assert.deepEqual(states, [2, 0, 0, 1, 0]);
+});
+
+test('only the signed-in owner can follow live calls on the notes page', async () => {
+  const t = await setUp();
+  assert.equal(await t.status('/notes/live'), 401);
+  await t.signIn();
+  assert.equal(await t.status('/notes/live'), 200);
 });
 
 test('a half-written line loses only itself', async () => {
