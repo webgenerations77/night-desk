@@ -1,0 +1,53 @@
+[
+  {
+    "id": "sandpiper",
+    "name": "Sandpiper Cottage",
+    "alsoCalled": ["the sandpiper", "piper"],
+    "currentGuestLastName": "Rivera",
+    "forAnyCaller": {
+      "water shutoff": "Lever on the pipe beside the water heater, in the hall closet. Turn it a quarter turn so it sits across the pipe.",
+      "breaker panel": "Gray panel in the laundry room, behind the door.",
+      "gas shutoff": "None. The house is all electric.",
+      "trash": "Pickup is Tuesday and Friday morning. Bins are under the outside stairs.",
+      "air conditioning": "Thermostat is in the hall. If it stops cooling, turn it off for thirty minutes so the coil can thaw, then set it to seventy-four."
+    },
+    "forTheGuestOnly": {
+      "wifi network": "Sandpiper Guest",
+      "wifi password": "tidepool forty two, all lowercase, no spaces, with the number as digits"
+    }
+  },
+  {
+    "id": "blue-heron",
+    "name": "Blue Heron House",
+    "alsoCalled": ["the heron", "blue heron"],
+    "currentGuestLastName": "Chen",
+    "forAnyCaller": {
+      "water shutoff": "Red round handle in the garage, on the wall to the left of the door. Turn it clockwise until it stops.",
+      "breaker panel": "In the garage, next to the water shutoff.",
+      "gas shutoff": "Do not touch it. Leave the house and call 911 from outside.",
+      "trash": "Pickup is Wednesday morning. Roll the bins to the curb Tuesday night.",
+      "air conditioning": "One thermostat per floor. Each floor has its own breaker, labeled AC up and AC down."
+    },
+    "forTheGuestOnly": {
+      "wifi network": "Blue Heron",
+      "wifi password": "saltmarsh nineteen, all lowercase, no spaces, with the number as digits"
+    }
+  },
+  {
+    "id": "driftwood",
+    "name": "Driftwood Unit 3",
+    "alsoCalled": ["driftwood", "driftwood three", "unit three"],
+    "currentGuestLastName": "Okafor",
+    "forAnyCaller": {
+      "water shutoff": "Under the kitchen sink. Small lever at the back, turn it a quarter turn.",
+      "breaker panel": "Inside the bedroom closet.",
+      "gas shutoff": "None. The unit is all electric.",
+      "trash": "Chute at the end of the hallway, open from seven in the morning to ten at night.",
+      "air conditioning": "Wall unit in the living room. The remote is in a holder beside it."
+    },
+    "forTheGuestOnly": {
+      "wifi network": "Driftwood 3",
+      "wifi password": "lowtide eighty eight, all lowercase, no spaces, with the number as digits"
+    }
+  }
+]
