@@ -31,14 +31,14 @@ const leak: NewNote = {
 };
 const dishwasher: NewNote = { ...leak, urgency: 'morning', rental: 'Blue Heron House', guestName: 'Sam', summary: 'Dishwasher will not start.' };
 
-async function setUp(notesPassword = PASSWORD) {
+async function setUp(notesPassword = PASSWORD, phoneNumber = '') {
   const dir = await mkdtemp(join(tmpdir(), 'night-desk-'));
   const file = join(dir, 'notes.jsonl');
   const notes = notesFile(file);
   let clock = NOW;
   const { server } = createApp({
     config: {
-      publicUrl: PUBLIC, twilioAuthToken: 'x', model: 'x', onCall: [], notesPassword, timeZone: 'America/New_York',
+      publicUrl: PUBLIC, twilioAuthToken: 'x', model: 'x', onCall: [], phoneNumber, notesPassword, timeZone: 'America/New_York',
       maxCallsPerDay: 1, maxCallsAtOnce: 1, maxCallMinutes: 1,
     },
     rentals: loadRentals('data/rentals.example.json'),
@@ -109,7 +109,7 @@ test('what a caller says is shown as words, never run as code', async () => {
   await t.notes.save({ ...leak, summary: '<script>alert(1)</script>', guestName: '"><img src=x>', callerPhone: 'anonymous' });
   await t.signIn();
   const html = await t.get();
-  assert.doesNotMatch(html, /<script|<img src=x|href="tel:/);
+  assert.doesNotMatch(html, /<script>|<img src=x|href="tel:/);
   assert.match(html, /Number hidden/);
 });
 
@@ -128,6 +128,33 @@ test('guessing is slowed down, and a sign-in runs out after 30 days', async () =
 test('with no password set, the page does not exist', async () => {
   const t = await setUp('');
   assert.equal(await t.get(), '');
+});
+
+test('the front page is public, and shows a number and a sign-in only when there is one', async () => {
+  const bare = await (await setUp('')).get('/');
+  assert.match(bare, /<h1>Go to sleep/);
+  assert.doesNotMatch(bare, /tel:|href="\/notes"/);
+  const full = await (await setUp(PASSWORD, '+15555550100')).get('/');
+  assert.match(full, /href="tel:\+15555550100"/);
+  assert.match(full, /href="\/notes"/);
+});
+
+test('every file a page asks for is served', async () => {
+  const t = await setUp();
+  const html = (await t.get('/')) + (await t.get('/style.css'));
+  const files = [...new Set([...html.matchAll(/(?:src|href)="(\/[^"]+\.[^"]+)"|url\((\/[^)]+)\)/g)].map((m) => m[1] ?? m[2]!))];
+  assert.ok(files.length >= 5);
+  for (const file of files) assert.ok((await t.get(file)).length > 500, file);
+});
+
+test('a lit window means an open note at that rental', async () => {
+  const t = await setUp();
+  await t.notes.save(leak);
+  await t.notes.save({ ...dishwasher, rental: 'unknown rental' });
+  await t.signIn();
+  const scene = /data-scene="([^"]+)"/.exec(await t.get())?.[1]?.replaceAll('&#34;', '"') ?? '';
+  const states = (JSON.parse(scene) as { houses: { state: number }[] }).houses.map((h) => h.state);
+  assert.deepEqual(states, [2, 0, 0, 1]);
 });
 
 test('a half-written line loses only itself', async () => {

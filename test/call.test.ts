@@ -91,6 +91,7 @@ async function setUp(replies: Reply[], changes: Partial<Config> = {}) {
       twilioAuthToken: AUTH,
       model: 'test-model',
       onCall: [{ name: 'Dana', phone: '+15555550100' }],
+      phoneNumber: '',
       notesPassword: '',
       timeZone: 'America/New_York',
       maxCallsPerDay: 100,

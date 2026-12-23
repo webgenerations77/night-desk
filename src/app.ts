@@ -7,7 +7,9 @@ import { z } from 'zod';
 import { Agent, type Transfer } from './agent.ts';
 import type { Config } from './config.ts';
 import { createDesk } from './desk.ts';
+import { frontPage } from './front.ts';
 import type { Notes } from './notes.ts';
+import { sendAsset, show } from './page.ts';
 import type { Rental } from './rentals.ts';
 
 const { VoiceResponse } = twilio.twiml;
@@ -64,7 +66,14 @@ async function readForm(req: IncomingMessage): Promise<Record<string, string>> {
 export function createApp({ config, rentals, client, notes, now = Date.now }: AppOptions) {
   const saveNote = notes.save;
   const desk = config.notesPassword
-    ? createDesk({ notes, password: config.notesPassword, publicUrl: config.publicUrl, timeZone: config.timeZone, now })
+    ? createDesk({
+        notes,
+        rentals: rentals.map((r) => r.name),
+        password: config.notesPassword,
+        publicUrl: config.publicUrl,
+        timeZone: config.timeZone,
+        now,
+      })
     : null;
   const calls = new Map<string, Call>();
   const recentStarts: number[] = [];
@@ -255,6 +264,11 @@ export function createApp({ config, rentals, client, notes, now = Date.now }: Ap
       const path = url.pathname;
       if (req.method === 'GET' && path === '/health') {
         res.writeHead(200, { 'content-type': 'text/plain' }).end('ok');
+        return;
+      }
+      if (req.method === 'GET' && sendAsset(res, path)) return;
+      if (req.method === 'GET' && path === '/') {
+        show(res, 200, frontPage(config.phoneNumber, Boolean(desk)));
         return;
       }
       if (desk && (await desk(req, res, path, () => readForm(req)))) return;

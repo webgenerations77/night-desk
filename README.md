@@ -16,9 +16,11 @@ A guest calls. Night Desk works out which rental they are in and how urgent it i
 
 If the AI fails during a call, the guest is put straight through to the on-call person.
 
-## The notes page
+## The pages
 
-Set `NOTES_PASSWORD` and open `https://YOUR-ADDRESS/notes` on your phone. Emergencies nobody answered come first, then what can wait. Tap to call the guest back, or mark a note done.
+The front page (`/`) plays an example call over a shore at night. It is drawn live in the browser: a lit window is someone who needs something, and each voice moves the light on the water. Set `PHONE_NUMBER` to show the number to call. The houses, people and words in the example are made up.
+
+For the owner's notes, set `NOTES_PASSWORD` and open `https://YOUR-ADDRESS/notes` on your phone. Emergencies nobody answered come first, then what can wait. Tap to call the guest back, or mark a note done. The houses at the top are your rentals; a red window is an emergency nobody answered.
 
 ## Safety choices
 
@@ -57,4 +59,4 @@ The rentals in `data/rentals.example.json` are made up. Put real ones in `data/r
 
 ## License
 
-The code is under the MIT license. The Spinach Creations name and logo (`public/sc-logo.png`) are not; replace them if you run your own copy.
+The code is under the MIT license. The Spinach Creations name and logo (`public/sc-logo.png`) are not; replace them if you run your own copy. The fonts, Anybody and Atkinson Hyperlegible Next, are under the SIL Open Font License (`public/fonts/OFL.txt`).
