@@ -16,6 +16,15 @@ function parseOnCall(value: string): Contact[] {
     });
 }
 
+function isTimeZone(name: string) {
+  try {
+    new Intl.DateTimeFormat('en-US', { timeZone: name });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 const Env = z.object({
   PUBLIC_URL: z.url({ protocol: /^https$/ }).transform((u) => u.replace(/\/+$/, '')),
   TWILIO_AUTH_TOKEN: z.string().min(1),
@@ -24,6 +33,9 @@ const Env = z.object({
   ON_CALL: z.string().default('').transform(parseOnCall),
   RENTALS_FILE: z.string().default('data/rentals.example.json'),
   NOTES_FILE: z.string().default('data/notes.jsonl'),
+  // Blank means the notes page is off.
+  NOTES_PASSWORD: z.string().refine((p) => p === '' || p.length >= 12, 'at least 12 characters').default(''),
+  TIME_ZONE: z.string().refine(isTimeZone, 'not a time zone').default('America/New_York'),
   MAX_CALLS_PER_DAY: z.coerce.number().int().positive().default(100),
   MAX_CALLS_AT_ONCE: z.coerce.number().int().positive().default(5),
   MAX_CALL_MINUTES: z.coerce.number().positive().default(10),
@@ -35,6 +47,8 @@ export type Config = {
   twilioAuthToken: string;
   model: string;
   onCall: Contact[];
+  notesPassword: string;
+  timeZone: string;
   maxCallsPerDay: number;
   maxCallsAtOnce: number;
   maxCallMinutes: number;
@@ -53,6 +67,8 @@ export function loadConfig(env: NodeJS.ProcessEnv) {
     twilioAuthToken: e.TWILIO_AUTH_TOKEN,
     model: e.CLAUDE_MODEL,
     onCall: e.ON_CALL,
+    notesPassword: e.NOTES_PASSWORD,
+    timeZone: e.TIME_ZONE,
     maxCallsPerDay: e.MAX_CALLS_PER_DAY,
     maxCallsAtOnce: e.MAX_CALLS_AT_ONCE,
     maxCallMinutes: e.MAX_CALL_MINUTES,

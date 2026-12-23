@@ -16,6 +16,10 @@ A guest calls. Night Desk works out which rental they are in and how urgent it i
 
 If the AI fails during a call, the guest is put straight through to the on-call person.
 
+## The notes page
+
+Set `NOTES_PASSWORD` and open `https://YOUR-ADDRESS/notes` on your phone. Emergencies nobody answered come first, then what can wait. Tap to call the guest back, or mark a note done.
+
 ## Safety choices
 
 - It says it is an AI and does not record audio. It saves only short notes, with the caller's number.
@@ -49,8 +53,8 @@ The rentals in `data/rentals.example.json` are made up. Put real ones in `data/r
 ## Known limits
 
 - Calls in progress live in memory, so run one copy, and expect a restart to drop them.
-- Notes are lines in a file (`NOTES_FILE`). There is no page to read them on yet, and the file needs a disk that survives restarts.
+- Notes are lines in a file (`NOTES_FILE`), which needs a disk that survives restarts.
 
 ## License
 
-MIT
+The code is under the MIT license. The Spinach Creations name and logo (`public/sc-logo.png`) are not; replace them if you run your own copy.

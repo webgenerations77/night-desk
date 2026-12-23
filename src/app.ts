@@ -6,7 +6,8 @@ import { WebSocketServer, type WebSocket } from 'ws';
 import { z } from 'zod';
 import { Agent, type Transfer } from './agent.ts';
 import type { Config } from './config.ts';
-import type { SaveNote } from './notes.ts';
+import { createDesk } from './desk.ts';
+import type { Notes } from './notes.ts';
 import type { Rental } from './rentals.ts';
 
 const { VoiceResponse } = twilio.twiml;
@@ -45,7 +46,7 @@ export type AppOptions = {
   config: Config;
   rentals: Rental[];
   client: Pick<Anthropic, 'beta'>;
-  saveNote: SaveNote;
+  notes: Notes;
   now?: () => number;
 };
 
@@ -60,7 +61,11 @@ async function readForm(req: IncomingMessage): Promise<Record<string, string>> {
   return Object.fromEntries(new URLSearchParams(Buffer.concat(chunks).toString('utf8')));
 }
 
-export function createApp({ config, rentals, client, saveNote, now = Date.now }: AppOptions) {
+export function createApp({ config, rentals, client, notes, now = Date.now }: AppOptions) {
+  const saveNote = notes.save;
+  const desk = config.notesPassword
+    ? createDesk({ notes, password: config.notesPassword, publicUrl: config.publicUrl, timeZone: config.timeZone, now })
+    : null;
   const calls = new Map<string, Call>();
   const recentStarts: number[] = [];
   const maxMs = config.maxCallMinutes * 60_000;
@@ -252,6 +257,7 @@ export function createApp({ config, rentals, client, saveNote, now = Date.now }:
         res.writeHead(200, { 'content-type': 'text/plain' }).end('ok');
         return;
       }
+      if (desk && (await desk(req, res, path, () => readForm(req)))) return;
       if (req.method !== 'POST') {
         res.writeHead(404).end();
         return;

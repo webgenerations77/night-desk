@@ -15,8 +15,9 @@ const { server } = createApp({
   config,
   rentals: loadRentals(rentalsFile),
   client: new Anthropic(),
-  saveNote: notesFile(file),
+  notes: notesFile(file),
 });
 server.listen(port, () => {
+  if (!config.notesPassword) console.log('The notes page is off. Set NOTES_PASSWORD to turn it on.');
   console.log(`Night Desk is listening on port ${port}. ${config.onCall.length ? `${config.onCall.length} on call.` : 'Demo mode: nobody is phoned.'}`);
 });

@@ -14,7 +14,7 @@ import { WebSocket } from 'ws';
 import { createApp, GREETING, NOBODY_ANSWERED } from '../src/app.ts';
 import type { Config } from '../src/config.ts';
 import { CALL_911 } from '../src/danger.ts';
-import type { Note } from '../src/notes.ts';
+import type { NewNote } from '../src/notes.ts';
 import { loadRentals } from '../src/rentals.ts';
 
 const PUBLIC = 'https://night-desk.test';
@@ -84,13 +84,15 @@ async function fakeClaude(replies: Reply[]) {
 
 async function setUp(replies: Reply[], changes: Partial<Config> = {}) {
   const { asked, client } = await fakeClaude(replies);
-  const notes: Note[] = [];
+  const notes: NewNote[] = [];
   const app = createApp({
     config: {
       publicUrl: PUBLIC,
       twilioAuthToken: AUTH,
       model: 'test-model',
       onCall: [{ name: 'Dana', phone: '+15555550100' }],
+      notesPassword: '',
+      timeZone: 'America/New_York',
       maxCallsPerDay: 100,
       maxCallsAtOnce: 5,
       maxCallMinutes: 10,
@@ -98,7 +100,7 @@ async function setUp(replies: Reply[], changes: Partial<Config> = {}) {
     },
     rentals: loadRentals('data/rentals.example.json'),
     client,
-    saveNote: async (note) => void notes.push(note),
+    notes: { save: async (note) => void notes.push(note), list: async () => [], setDone: async () => {} },
   });
   const port = await listen(app.server);
 
